@@ -3,6 +3,7 @@ import { house } from '../game/house'
 import type { Session } from '../game/session'
 import { createHouseRenderer } from '../render/drawHouse'
 import { dogActor } from '../render/dogSprite'
+import { createBarkSound } from './barkSound'
 import { startLoop } from './gameLoop'
 
 export function GameCanvas({ session }: { session: Session }) {
@@ -14,6 +15,7 @@ export function GameCanvas({ session }: { session: Session }) {
 
     const canvas = ctx.canvas
     const render = createHouseRenderer(house)
+    const barkSound = createBarkSound()
 
     // Keep the canvas's pixel size equal to its on-screen size, so the picture is drawn sharp at any window size.
     const resize = () => {
@@ -43,11 +45,15 @@ export function GameCanvas({ session }: { session: Session }) {
 
     const stop = startLoop(
       (dt) => session.update(dt),
-      () => render(ctx, session.getDogs().map(dogActor), session.getView()),
+      () => {
+        barkSound.update(session.getDog())
+        render(ctx, session.getDogs().map(dogActor), session.getView())
+      },
     )
 
     return () => {
       stop()
+      barkSound.dispose()
       observer.disconnect()
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)

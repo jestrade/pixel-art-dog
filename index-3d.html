@@ -264,6 +264,7 @@
       import { BREED_PALETTES, ACCENT_COLORS } from '/src/render/breedPalettes.ts'
       import { startLoop } from '/src/ui/gameLoop.ts'
       import { isTouchDevice } from '/src/ui/touch.ts'
+      import { createBarkSound } from '/src/ui/barkSound.ts'
       import { mountSiteNav } from '/src/shell/siteNav.ts'
 
       mountSiteNav('3d')
@@ -904,6 +905,21 @@
       marker.castShadow = false
       scene.add(marker)
 
+      // While your dog wags, a heart replaces the diamond above it.
+      const heartShape = new THREE.Shape()
+      heartShape.moveTo(0, -0.9)
+      heartShape.bezierCurveTo(-0.6, -0.4, -1.2, 0.1, -1.0, 0.55)
+      heartShape.bezierCurveTo(-0.8, 1.0, -0.2, 1.0, 0, 0.6)
+      heartShape.bezierCurveTo(0.2, 1.0, 0.8, 1.0, 1.0, 0.55)
+      heartShape.bezierCurveTo(1.2, 0.1, 0.6, -0.4, 0, -0.9)
+      const heartGeo = new THREE.ExtrudeGeometry(heartShape, {
+        depth: 0.35, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.1, bevelSegments: 3, curveSegments: 16,
+      })
+      heartGeo.center()
+      const heart = new THREE.Mesh(heartGeo, mat('#e8456b', { emissive: '#b0203f', emissiveIntensity: 0.5, roughness: 0.5 }))
+      heart.visible = false
+      scene.add(heart)
+
       let clock = 0
       function syncDog(dog, model, frameDt) {
         const x = u(dog.x + DOG_BODY.w / 2)
@@ -1182,6 +1198,7 @@
 
       // ---------- Loop ----------
 
+      const barkSound = createBarkSound()
       const roomNameEl = document.getElementById('room-name')
       let lastRoom = null
       let lastFrame = performance.now()
@@ -1199,12 +1216,22 @@
           clock += frameDt
 
           const dogs = session.getDogs()
+          barkSound.update(dogs[0])
           dogs.forEach((dog, i) => syncDog(dog, dogModels[i], frameDt))
           updateCamera(frameDt)
 
           const player = dogModels[0]
           marker.position.set(player.root.position.x, 1.25 * DOG_SCALE + player.lift.position.y + Math.sin(clock * 3) * 0.06, player.root.position.z)
           marker.rotation.y = clock * 2
+          const wagging = dogs[0].action?.kind === 'wag'
+          marker.visible = !wagging
+          heart.visible = wagging
+          if (wagging) {
+            heart.position.copy(marker.position)
+            heart.position.y += 0.1
+            heart.quaternion.copy(camera.quaternion) // always faces you
+            heart.scale.setScalar(0.17 * (1 + 0.15 * Math.abs(Math.sin(clock * 8)))) // beats
+          }
 
           for (const model of dogModels) {
             if (model.bubble.style.display === 'none') continue

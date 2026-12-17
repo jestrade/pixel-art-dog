@@ -44,6 +44,8 @@ Pages: `index.html` is the home page that links to both versions, `index-2d.html
 
 3D version: `index-3d.html` is a page that runs the same `src/game` session and draws it with Three.js instead of the canvas renderer. The house data becomes the scene (1 tile = 1 unit; 2D y is 3D z): non-walkable cells become merged wall boxes, `wall`-layer furniture is placed on the front face of its room's back wall, and each furniture kind has one builder in its `BUILDERS` record (the 3D counterpart of `sprites.ts`, so a new kind needs an entry there too). The camera frames `session.getView()` and can be orbited, so movement keys are turned into a camera-relative direction and sent through `session.setStick`. `e2e/three-d.pw.ts` checks it loads and runs.
 
+Sound: `src/ui/barkSound.ts` plays `src/assets/bark.mp3` with Web Audio when the player's dog starts barking (both pages call its `update(dog)` each frame). The audio context is unlocked on the first key press or tap, as iOS requires.
+
 Touch: `src/ui/Joystick.tsx` (shown when `isTouchDevice()` is true, or with `?touch` in the URL) calls `session.setStick(unit vector)`; held keys win over the stick. The stick uses pointer events with pointer capture and `touch-action: none`, which is what stops iOS from scrolling or zooming while a finger is on it. Keep iOS in mind in styles: form controls at 16px or larger (smaller ones make Safari zoom), safe-area insets, and no hover-only UI.
 
 Design decisions made so far:

@@ -20,6 +20,10 @@ test('3D page renders the scene without uncaught errors', async ({ page }) => {
   await page.screenshot({ path: 'test-results/three-d-portrait.png' });
   await page.getByRole('button', { name: /Sit/ }).click();
   await page.waitForTimeout(2500);
+  await page.getByRole('button', { name: /Wag/ }).click();
+  await page.waitForTimeout(1000);
+  await page.screenshot({ path: 'test-results/three-d-wag.png' });
+  await page.waitForTimeout(2500);
   await page.getByRole('button', { name: /Bark/ }).click();
 
   await page.waitForTimeout(300);
