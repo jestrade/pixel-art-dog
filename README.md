@@ -81,7 +81,7 @@ Then open the `Network` address Vite prints (for example `http://192.168.1.20:51
 
 ```bash
 npm install
-npm run dev     # http://localhost:5173
+npm run dev     # http://localhost:5173, the home page with links to the 2D and 3D versions
 npm run dev:lan # same, but reachable from phones on your Wi-Fi
 npm test        # game logic tests
 ```

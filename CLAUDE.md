@@ -17,7 +17,7 @@ Status: the single-level house with a patio and a garden (9 areas: master bedroo
 ## Commands
 
 - `npm install`
-- `npm run dev`: start Vite on http://localhost:5173
+- `npm run dev`: start Vite on http://localhost:5173 (home page; the games are `/index-2d.html` and `/index-3d.html`)
 - `npm run dev:lan`: same, but listens on the local network so an iPhone or iPad can open it
 - `npm run build`: typecheck and build
 - `npm test`: run Vitest (game logic only)
@@ -38,7 +38,11 @@ Actions: `src/game/actions.ts` is a registry (label, key, duration, whether it l
 
 Several dogs: `src/game/session.ts` holds every dog with a `Controller` (`src/game/controllers.ts`): the player's dog reads the keyboard, the others use `createWanderer(rng)`. Each tick a controller returns an intent (direction, run, action), so adding a different behaviour means writing another controller. Randomness is injected (`src/game/random.ts`), so tests use a seeded generator. Breeds are colors only (`src/render/breedPalettes.ts`, names in `src/game/breeds.ts`): all breeds share one silhouette, and each dog's hair bow color (by id) tells dogs of the same breed apart. Spawn spots are in `house.dogSpawns` and the tests check they are free.
 
-Camera: `src/game/camera.ts` holds pure helpers (`roomContaining`, `roomView`, `houseView`, `stepView` for the smooth, frame-rate independent glide, `fitView` to fill the screen undistorted). The session owns the current view (`getView()`) and the zoom flag (`setZoom`); in a doorway the dog is in no room, so the view stays on the last room. The renderer draws the world once per frame at its own resolution into an offscreen canvas, then scales the part inside the view onto the visible canvas with smoothing off; `GameCanvas` keeps the canvas's pixel size equal to its on-screen size (ResizeObserver + devicePixelRatio).
+Camera: `src/game/camera.ts` holds pure helpers (`roomContaining`, `roomView`, `houseView`, `stepView` for the smooth, frame-rate independent glide, `fitView` to fill the screen undistorted). The session owns the current view (`getView()`) and the zoom flag (`setZoom`); in a doorway the dog is in no room, so the view stays on the last room. While the player's dog performs an action (and `PORTRAIT_HOLD` seconds after), the view targets `portraitView` around the dog instead, then glides back to the chosen zoom; `session.isPortrait()` tells renderers (the 3D camera also tilts lower then). The renderer draws the world once per frame at its own resolution into an offscreen canvas, then scales the part inside the view onto the visible canvas with smoothing off; `GameCanvas` keeps the canvas's pixel size equal to its on-screen size (ResizeObserver + devicePixelRatio).
+
+Pages: `index.html` is the home page that links to both versions, `index-2d.html` is the 2D game (React, `src/main.tsx`), `index-3d.html` is the 3D game. All three call `mountSiteNav(page)` from `src/shell/siteNav.ts`, which adds the shared top bar (brand linking home, 2D / 3D switch) and the `site-body` / `site-main` layout from `src/shell/site.css`: the bar on top, the page's `.site-main` element filling the rest. Each page lists in `vite.config.ts` `build.rollupOptions.input`.
+
+3D version: `index-3d.html` is a page that runs the same `src/game` session and draws it with Three.js instead of the canvas renderer. The house data becomes the scene (1 tile = 1 unit; 2D y is 3D z): non-walkable cells become merged wall boxes, `wall`-layer furniture is placed on the front face of its room's back wall, and each furniture kind has one builder in its `BUILDERS` record (the 3D counterpart of `sprites.ts`, so a new kind needs an entry there too). The camera frames `session.getView()` and can be orbited, so movement keys are turned into a camera-relative direction and sent through `session.setStick`. `e2e/three-d.pw.ts` checks it loads and runs.
 
 Touch: `src/ui/Joystick.tsx` (shown when `isTouchDevice()` is true, or with `?touch` in the URL) calls `session.setStick(unit vector)`; held keys win over the stick. The stick uses pointer events with pointer capture and `touch-action: none`, which is what stops iOS from scrolling or zooming while a finger is on it. Keep iOS in mind in styles: form controls at 16px or larger (smaller ones make Safari zoom), safe-area insets, and no hover-only UI.
 

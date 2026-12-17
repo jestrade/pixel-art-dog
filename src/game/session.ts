@@ -1,6 +1,6 @@
 import { ACTION_BY_CODE, type ActionKind } from './actions'
 import { DEFAULT_BREEDS, type BreedId } from './breeds'
-import { houseView, roomContaining, roomView, stepView } from './camera'
+import { houseView, portraitView, roomContaining, roomView, stepView } from './camera'
 import { createWanderer, type Controller } from './controllers'
 import { createDog, DOG_BODY, dogBody, performAction, stepDog, type Dog } from './dog'
 import { directionFromKeys, isRunHeld, MOVE_KEYS, type Direction } from './input'
@@ -9,6 +9,9 @@ import type { House, Rect } from './types'
 
 /** Index of the dog the player controls. */
 const PLAYER = 0
+
+/** Seconds the portrait stays after an action ends, so even a short jump gets a close-up. */
+const PORTRAIT_HOLD = 0.8
 
 /**
  * One running game: every dog plus the keys currently held. Keyboard and on-screen buttons
@@ -24,6 +27,11 @@ export interface Session {
   getView(): Rect
   /** Zoom in on the room the player's dog is in (it follows the dog from room to room), or back out to the whole house. */
   setZoom(on: boolean): void
+  /**
+   * True while the view is on a close-up of the player's dog: during its actions and a moment after.
+   * The view then glides back to the room or the whole house, whichever zoom was chosen.
+   */
+  isPortrait(): boolean
   /** Steer the player's dog from a touch joystick: a unit vector, or zero to stop. Keys win when both are used. */
   setStick(dir: Direction): void
   /** Keep the player's dog running without holding a key (for touch screens). */
@@ -47,6 +55,7 @@ export function createSession(house: House, rng: Rng = Math.random): Session {
   let stick: Direction = { x: 0, y: 0 }
   let zoomed = false
   let view: Rect = houseView(house)
+  let portraitLeft = 0 // seconds of portrait left; see PORTRAIT_HOLD
 
   const keyboard: Controller = () => {
     const keys = directionFromKeys(held)
@@ -65,6 +74,7 @@ export function createSession(house: House, rng: Rng = Math.random): Session {
 
   const perform = (kind: ActionKind) => {
     entries[PLAYER].dog = performAction(entries[PLAYER].dog, kind)
+    if (entries[PLAYER].dog.action !== null) portraitLeft = PORTRAIT_HOLD
   }
 
   return {
@@ -75,6 +85,7 @@ export function createSession(house: House, rng: Rng = Math.random): Session {
       if (entry) entry.dog = { ...entry.dog, breed }
     },
     getView: () => view,
+    isPortrait: () => portraitLeft > 0,
     setZoom(on) {
       zoomed = on
     },
@@ -106,9 +117,12 @@ export function createSession(house: House, rng: Rng = Math.random): Session {
       }
 
       // In a doorway the dog is in no room, so the view stays on the last room it was in.
-      const at = centerOf(entries[PLAYER].dog)
+      const player = entries[PLAYER].dog
+      const at = centerOf(player)
       playerRoom = roomContaining(house, at.x, at.y) ?? playerRoom
-      view = stepView(view, zoomed ? roomView(playerRoom) : houseView(house), dt)
+      portraitLeft = player.action !== null ? PORTRAIT_HOLD : Math.max(0, portraitLeft - dt)
+      const target = portraitLeft > 0 ? portraitView(at.x, at.y) : zoomed ? roomView(playerRoom) : houseView(house)
+      view = stepView(view, target, dt)
     },
   }
 }

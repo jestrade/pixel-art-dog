@@ -1,6 +1,5 @@
 html,
-body,
-#root {
+body {
   height: 100%;
   margin: 0;
   overflow: hidden;
@@ -17,15 +16,13 @@ body {
   user-select: none;
 }
 
-/* The map takes all the space above the button bar. The canvas matches its on-screen size and the renderer keeps the map's proportions, so it is never stretched. */
+/* The game fills the space below the site navigation (#root is .site-main, see src/shell/site.css).
+   The map takes all the space above the button bar. The canvas matches its on-screen size and the renderer keeps the map's proportions, so it is never stretched. */
 .app {
   display: flex;
   flex-direction: column;
-  width: 100vw;
-  height: 100vh;
-  height: 100dvh;
-  box-sizing: border-box;
-  padding-top: env(safe-area-inset-top); /* room for the iPhone notch when added to the home screen */
+  width: 100%;
+  height: 100%;
 }
 
 .stage {

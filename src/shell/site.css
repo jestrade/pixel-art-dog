@@ -1,0 +1,94 @@
+/* Layout and navigation shared by the home page, the 2D game and the 3D game. */
+:root {
+  --site-bg: #0d1c1b;
+  --site-panel: #142427;
+  --site-line: rgba(120, 190, 175, 0.18);
+  --site-text: #e8f1ee;
+  --site-muted: #8fa8a3;
+  --site-teal: #5fc2ad;
+  --site-orange: #f0a54a;
+  --site-nav-h: 52px;
+}
+
+/* The navigation bar on top, the page's own content filling the rest of the screen. */
+body.site-body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  margin: 0;
+}
+
+.site-main {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.site-nav {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: calc(var(--site-nav-h) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) calc(12px + env(safe-area-inset-right)) 0 calc(12px + env(safe-area-inset-left));
+  box-sizing: border-box;
+  background: var(--site-panel);
+  border-bottom: 1px solid var(--site-line);
+  color: var(--site-text);
+  font: 15px/1.2 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+.site-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.site-logo {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--site-teal);
+  color: var(--site-bg);
+  font-weight: 800;
+}
+
+.site-switch {
+  display: inline-flex;
+  padding: 3px;
+  gap: 3px;
+  border: 1px solid var(--site-line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.site-switch a {
+  min-width: 52px;
+  padding: 7px 14px;
+  border-radius: 7px;
+  color: var(--site-muted);
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+
+.site-switch a:hover {
+  color: var(--site-text);
+}
+
+.site-switch a[aria-current='page'] {
+  background: var(--site-teal);
+  color: var(--site-bg);
+}
+
+.site-nav a:focus-visible {
+  outline: 2px solid var(--site-teal);
+  outline-offset: 2px;
+}

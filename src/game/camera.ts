@@ -12,6 +12,14 @@ export function houseView(house: House): Rect {
   return { x: 0, y: 0, w: house.width, h: house.height }
 }
 
+/** World pixels shown around the player's dog while it acts (jump, bark, sit, wag): a close-up portrait. */
+export const PORTRAIT_SIZE = { w: 88, h: 56 }
+
+/** A close-up view centered on a point, normally the middle of the player's dog. */
+export function portraitView(x: number, y: number): Rect {
+  return { x: x - PORTRAIT_SIZE.w / 2, y: y - PORTRAIT_SIZE.h / 2, ...PORTRAIT_SIZE }
+}
+
 /** The area shown when zoomed in on one room. */
 export function roomView(room: Room): Rect {
   const { x, y, w, h } = room.bounds

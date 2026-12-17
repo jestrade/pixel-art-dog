@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { fitView, houseView, roomContaining, roomView, stepView } from './camera'
+import { fitView, houseView, PORTRAIT_SIZE, portraitView, roomContaining, roomView, stepView } from './camera'
+import { DOG_BODY } from './dog'
 import { house } from './house'
 import { seededRng } from './random'
 import { createSession } from './session'
@@ -109,5 +110,67 @@ describe('session camera', () => {
       if (roomContaining(house, dog.x + 6, dog.y + 4) === null) sawDoorway = true
     }
     expect(sawDoorway).toBe(true) // the dog did cross a doorway on the way, and nothing broke
+  })
+})
+
+describe('portraitView', () => {
+  it('is a small view centered on the point', () => {
+    const view = portraitView(200, 100)
+    expect(view.w).toBe(PORTRAIT_SIZE.w)
+    expect(view.h).toBe(PORTRAIT_SIZE.h)
+    expect(view.x + view.w / 2).toBe(200)
+    expect(view.y + view.h / 2).toBe(100)
+  })
+})
+
+describe('action portrait', () => {
+  const settle = (s: ReturnType<typeof createSession>, seconds: number) => {
+    for (let i = 0; i < seconds * 60; i++) s.update(1 / 60)
+  }
+  const dogPortrait = (s: ReturnType<typeof createSession>) => {
+    const dog = s.getDog()
+    return portraitView(dog.x + DOG_BODY.w / 2, dog.y + DOG_BODY.h / 2)
+  }
+
+  it('closes in on the player dog while it acts, then returns to the whole house', () => {
+    const session = createSession(house, seededRng(1))
+    session.perform('sit') // sitting lasts until the dog moves, so the portrait can settle
+    expect(session.isPortrait()).toBe(true)
+    settle(session, 3)
+    expect(session.getView().w).toBeCloseTo(dogPortrait(session).w, 1)
+    expect(session.getView().x).toBeCloseTo(dogPortrait(session).x, 1)
+
+    session.perform('sit') // stand up
+    settle(session, 4)
+    expect(session.isPortrait()).toBe(false)
+    expect(session.getView().w).toBeCloseTo(house.width, 1)
+  })
+
+  it('returns to the room zoom it came from', () => {
+    const session = createSession(house, seededRng(1))
+    session.setZoom(true)
+    settle(session, 3)
+    session.perform('bark')
+    settle(session, 0.3)
+    expect(session.getView().w).toBeLessThan(roomView(room('living')).w)
+    settle(session, 4)
+    expect(session.isPortrait()).toBe(false)
+    expect(session.getView().w).toBeCloseTo(roomView(room('living')).w, 1)
+  })
+
+  it('holds the portrait a moment after a short action ends', () => {
+    const session = createSession(house, seededRng(1))
+    session.perform('jump')
+    settle(session, 0.6) // the jump lasts 0.5 s
+    expect(session.getDog().action).toBeNull()
+    expect(session.isPortrait()).toBe(true)
+  })
+
+  it('ignores the other dogs\' actions', () => {
+    const session = createSession(house, seededRng(7))
+    for (let i = 0; i < 600; i++) {
+      session.update(1 / 60)
+      expect(session.isPortrait()).toBe(false)
+    }
   })
 })
