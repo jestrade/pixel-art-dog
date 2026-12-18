@@ -1161,6 +1161,7 @@
         select.addEventListener('change', () => {
           session.setBreed(dog.id, select.value)
           dogModels[dog.id].setBreed(select.value)
+          select.blur() // so the keyboard steers the dog again
         })
         row.append(sw, label, select)
         rowsEl.appendChild(row)
