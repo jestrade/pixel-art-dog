@@ -49,7 +49,8 @@ interface Entry {
   controller: Controller
 }
 
-export function createSession(house: House, rng: Rng = Math.random): Session {
+/** `pace` multiplies how fast every dog moves; actions keep their duration. */
+export function createSession(house: House, rng: Rng = Math.random, pace = 1): Session {
   const held = new Set<string>()
   let runLock = false
   let stick: Direction = { x: 0, y: 0 }
@@ -113,7 +114,7 @@ export function createSession(house: House, rng: Rng = Math.random): Session {
         const intent = entry.controller(entry.dog, dt)
         const dog = intent.action ? performAction(entry.dog, intent.action) : entry.dog
         const blockers = entries.filter((other) => other !== entry).map((other) => dogBody(other.dog.x, other.dog.y))
-        entry.dog = stepDog(dog, intent.dir, dt, house, { run: intent.run, blockers })
+        entry.dog = stepDog(dog, intent.dir, dt, house, { run: intent.run, pace, blockers })
       }
 
       // In a doorway the dog is in no room, so the view stays on the last room it was in.

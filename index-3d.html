@@ -283,7 +283,8 @@
       mountSiteNav('3d')
       const stage = document.getElementById('stage')
 
-      const session = createSession(house)
+      const DOG_PACE = 0.5 // the 2D speeds look rushed on realistic dogs
+      const session = createSession(house, Math.random, DOG_PACE)
 
       // ---------- Renderer, scene, light and the house ----------
 

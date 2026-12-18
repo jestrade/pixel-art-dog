@@ -70,6 +70,8 @@ const STILL: Direction = { x: 0, y: 0 }
 export interface StepOptions {
   /** Move at running speed instead of walking speed. */
   run?: boolean
+  /** Multiplies the walking and running speeds. */
+  pace?: number
   /** Other bodies the dog must not overlap, such as other dogs. */
   blockers?: readonly Rect[]
 }
@@ -79,7 +81,7 @@ export interface StepOptions {
  * does not stop the other and the dog slides along walls and furniture.
  */
 export function stepDog(dog: Dog, input: Direction, dt: number, house: House, options: StepOptions = {}): Dog {
-  const { run = false, blockers = [] } = options
+  const { run = false, pace = 1, blockers = [] } = options
   let action = advanceAction(dog.action, dt)
   let dir = input
   const wantsToMove = input.x !== 0 || input.y !== 0
@@ -92,7 +94,7 @@ export function stepDog(dog: Dog, input: Direction, dt: number, house: House, op
   if (dir.x === 0 && dir.y === 0) return { ...dog, action, moving: false, running: false }
 
   let { x, y } = dog
-  const speed = run ? DOG_RUN_SPEED : DOG_SPEED
+  const speed = (run ? DOG_RUN_SPEED : DOG_SPEED) * pace
 
   const nextX = x + dir.x * speed * dt
   if (canOccupy(house, dogBody(nextX, y), blockers)) x = nextX

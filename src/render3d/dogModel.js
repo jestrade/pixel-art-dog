@@ -103,6 +103,9 @@ function createCollar(scene, center, { tilt, reach }, height, color) {
   return collar
 }
 
+/** How far a paw reaches ahead of and behind its rest spot, as a share of the dog's height. */
+const STRIDE = { walk: 0.26, run: 0.36 }
+
 /** Where each leg is in the cycle: a four-beat walk, and diagonal pairs when running. */
 const LEGS = [
   { name: 'frontLeft', front: true, walk: 0.25, run: 0 },
@@ -189,7 +192,7 @@ function createRig(breed, gltf, accent) {
         positionOf(end, target.position)
         end.getWorldQuaternion(target.turn)
         const at = (cycle + THREE.MathUtils.lerp(leg.walk, leg.run, running)) % 1
-        const stride = H * THREE.MathUtils.lerp(0.2, 0.3, running)
+        const stride = H * THREE.MathUtils.lerp(STRIDE.walk, STRIDE.run, running)
         const stance = at < 0.5
         const t = stance ? at * 2 : (at - 0.5) * 2
         const reachForward = stance ? 1 - 2 * t : -Math.cos(Math.PI * t)
@@ -274,7 +277,7 @@ export function createDogModel(id) {
       state.sitting += ((kind === 'sit' ? 1 : 0) - state.sitting) * ease(7, dt)
       if (state.sitting < 0.001) state.sitting = 0
       // In half a cycle a paw on the floor travels two strides back
-      state.cycle += distance / (breed.height * THREE.MathUtils.lerp(0.2, 0.3, state.running) * 4)
+      state.cycle += distance / (breed.height * THREE.MathUtils.lerp(STRIDE.walk, STRIDE.run, state.running) * 4)
       rig?.pose(dt, {
         ...state,
         barking: kind === 'bark' ? Math.abs(Math.sin(progress * Math.PI * 2)) : 0,

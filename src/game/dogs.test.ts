@@ -177,3 +177,13 @@ describe('touch stick', () => {
     expect(moved(session).dx).toBeCloseTo(DOG_RUN_SPEED * 0.5, 0)
   })
 })
+
+describe('pace', () => {
+  it('scales how far the dogs walk', () => {
+    const session = createSession(house, seededRng(1), 0.5)
+    const startX = session.getDog().x
+    session.setStick(RIGHT)
+    for (let i = 0; i < 30; i++) session.update(FPS)
+    expect(session.getDog().x - startX).toBeCloseTo(DOG_SPEED * 0.25, 0)
+  })
+})
