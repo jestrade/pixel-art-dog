@@ -7,6 +7,9 @@ import { createSession } from './session'
 
 const room = (id: string) => house.rooms.find((r) => r.id === id)!
 
+/** The same house with the player's dog starting in the living room, below the bedroom doorway. */
+const livingStart = { ...house, dogSpawns: [{ x: 24, y: 256 }, ...house.dogSpawns.slice(1)] }
+
 describe('roomContaining', () => {
   it('finds the room whose floor holds the point', () => {
     expect(roomContaining(house, 100, 300)?.id).toBe('living')
@@ -70,8 +73,15 @@ describe('session camera', () => {
     expect(createSession(house, seededRng(1)).getView()).toEqual(houseView(house))
   })
 
-  it('zooms to the room the player dog is in, and back out', () => {
+  it('zooms to the garden, where the player dog starts', () => {
     const session = createSession(house, seededRng(1))
+    session.setZoom(true)
+    settle(session, 3)
+    expect(session.getView().y).toBeCloseTo(roomView(room('garden')).y, 1)
+  })
+
+  it('zooms to the room the player dog is in, and back out', () => {
+    const session = createSession(livingStart, seededRng(1))
     session.setZoom(true)
     settle(session, 3)
     const target = roomView(room('living'))
@@ -84,7 +94,7 @@ describe('session camera', () => {
   })
 
   it('glides to the next room when the dog walks through a doorway', () => {
-    const session = createSession(house, seededRng(1))
+    const session = createSession(livingStart, seededRng(1))
     session.setZoom(true)
     settle(session, 3)
     session.keyDown('ArrowUp', false) // from the living room up through the bedroom doorway
@@ -100,7 +110,7 @@ describe('session camera', () => {
   })
 
   it('stays on the old room while the dog is in a doorway', () => {
-    const session = createSession(house, seededRng(1))
+    const session = createSession(livingStart, seededRng(1))
     session.setZoom(true)
     session.keyDown('ArrowUp', false)
     let sawDoorway = false
@@ -147,7 +157,7 @@ describe('action portrait', () => {
   })
 
   it('returns to the room zoom it came from', () => {
-    const session = createSession(house, seededRng(1))
+    const session = createSession(livingStart, seededRng(1))
     session.setZoom(true)
     settle(session, 3)
     session.perform('bark')
