@@ -4,7 +4,7 @@ Guidance for working in this repository.
 
 ## Project
 
-Pixel Pup: a pixel-art game where the player controls a Yorkshire Terrier in a house with 3 rooms. Keyboard moves the dog, collisions prevent overlap, and on-screen buttons trigger actions (jump, bark, more later). See [README.md](README.md) for the concept and roadmap.
+My Pet World: a pixel-art game where the player controls a Yorkshire Terrier in a house with 3 rooms. Keyboard moves the dog, collisions prevent overlap, and on-screen buttons trigger actions (jump, bark, more later). See [README.md](README.md) for the concept and roadmap.
 
 Status: the single-level house with a patio and a garden (9 areas: master bedroom, bathroom, kids' bedroom, living room, kitchen, office, entry, patio, garden; furniture; collisions) and five dogs are built: fixed-timestep game loop, keyboard movement (arrows/WASD, Shift to run), wall, furniture and dog-to-dog collision with sliding. One dog is yours; the other four wander on their own (walk, run, jump, bark, wag, sit). Each dog's breed can be changed from the Dogs panel. Actions (jump, bark, sit, wag) work from on-screen buttons and keys (Space, B, E, Q). The map scales to fill the window above the button bar, keeping its proportions. A Zoom button zooms to the room the player's dog is in (the view glides to the next room when the dog changes rooms) and Exit zoom returns to the whole house.
 

@@ -1,4 +1,4 @@
-# Pixel Pup
+# My Pet World
 
 A pixel-art browser game where you play with a pet dog. Walk it around a house with a patio and garden, with four other dogs, pick every dog's breed, and make yours jump, bark, run, and more.
 

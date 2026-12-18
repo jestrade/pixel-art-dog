@@ -19,7 +19,7 @@ export function mountSiteNav(current: PageId): HTMLElement {
   const brand = document.createElement('a')
   brand.className = 'site-brand'
   brand.href = './'
-  brand.innerHTML = '<span class="site-logo" aria-hidden="true">P</span><span>Pixel Pup</span>'
+  brand.innerHTML = '<span class="site-logo" aria-hidden="true">M</span><span>My Pet World</span>'
   if (current === 'home') brand.setAttribute('aria-current', 'page')
 
   const nav = document.createElement('nav')
