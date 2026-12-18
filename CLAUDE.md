@@ -42,7 +42,19 @@ Camera: `src/game/camera.ts` holds pure helpers (`roomContaining`, `roomView`, `
 
 Pages: `index.html` is the home page that links to both versions, `index-2d.html` is the 2D game (React, `src/main.tsx`), `index-3d.html` is the 3D game. All three call `mountSiteNav(page)` from `src/shell/siteNav.ts`, which adds the shared top bar (brand linking home, 2D / 3D switch) and the `site-body` / `site-main` layout from `src/shell/site.css`: the bar on top, the page's `.site-main` element filling the rest. Each page lists in `vite.config.ts` `build.rollupOptions.input`.
 
-3D version: `index-3d.html` is a page that runs the same `src/game` session and draws it with Three.js instead of the canvas renderer. The house data becomes the scene (1 tile = 1 unit; 2D y is 3D z): non-walkable cells become merged wall boxes, `wall`-layer furniture is placed on the front face of its room's back wall, and each furniture kind has one builder in its `BUILDERS` record (the 3D counterpart of `sprites.ts`, so a new kind needs an entry there too). The camera frames `session.getView()` and can be orbited, so movement keys are turned into a camera-relative direction and sent through `session.setStick`. `e2e/three-d.pw.ts` checks it loads and runs.
+3D version: `index-3d.html` is a page that runs the same `src/game` session and draws it with Three.js instead of the canvas renderer. The house data becomes the scene (1 tile = 1 unit; 2D y is 3D z): non-walkable cells become merged wall boxes, `wall`-layer furniture is placed on the front face of its room's back wall, and each furniture kind has one builder in the `BUILDERS` record of `src/render3d/furniture.js` (the 3D counterpart of `sprites.ts`, so a new kind needs an entry there too). The camera frames `session.getView()` and can be orbited, so movement keys are turned into a camera-relative direction and sent through `session.setStick`. `e2e/three-d.pw.ts` checks it loads and runs.
+
+3D realism lives in `src/render3d/` (plain JavaScript, like the page, because `three` ships no types). The house is generated in code; only the dogs are model files. The weather is dry: no rain, puddles or wet floors.
+
+- `environment.js`: sky shader (also captured as the image-based light), sun with shadows, and a directional haze that replaces three.js's fog chunks. `SUN_DIR` is in `glsl.js`.
+- `surfaces.js`: one GLSL body per surface (wood, planks, tile, fabric, brick, lawn...). A `look(surface, color, params)` is plain data; `box`, `cyl`, `lathe` and `sphere` in `model.js` take one, or a color string for a plain surface.
+- `houseModel.js`: builds floors, walls, furniture and the meadow from the house data. `bakeStatic` merges all static pieces into one mesh per material, so static pieces cannot be moved afterwards.
+- `vegetation.js`: instanced leaves and grass that move with the wind; grass bends under the dogs.
+- `dogBreeds.js`: the 3D breeds as data (model file, height, bone names, collar, sitting pose). They are separate from the 2D breeds in `src/game/breeds.ts`; picking one in the 3D page does not touch the session. To add a breed: a GLB in `src/assets/models/`, one entry here, and its author and license in `CREDITS.md`.
+- `dogModel.js`: loads the models and poses them. The files only bring standing clips (the Shiba also sits), so walking, running, jumping, barking, wagging and the other sitting poses are worked out on the skeleton, with inverse kinematics for the legs. Strides follow the distance walked so paws do not slide. A collar in the dog's accent color tells dogs of one breed apart.
+- `post.js`: HDR, contact shadows (GTAO), bloom, then tone mapping and grading. Mark objects `userData.noAO` to skip contact shadows.
+
+Quality: 1 on computers, 0.5 on touch devices (smaller shadows, fewer plants, no contact shadows). `?quality=0.5` forces it. The page also lowers its resolution while frames take longer than 25 ms.
 
 Sound: `src/ui/barkSound.ts` plays `src/assets/bark.mp3` with Web Audio when the player's dog starts barking (both pages call its `update(dog)` each frame). The audio context is unlocked on the first key press or tap, as iOS requires.
 

@@ -119,6 +119,9 @@
         max-width: 180px;
       }
 
+      .credits { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+      .credits a { color: inherit; }
+
       #bottombar {
         position: absolute;
         bottom: calc(12px + env(safe-area-inset-bottom));
@@ -234,6 +237,11 @@
     <section id="dogs-panel" class="panel" aria-label="Dog breeds">
       <h2>Dogs</h2>
       <div id="dog-rows"></div>
+      <p class="credits">
+        Models: <a href="https://sketchfab.com/3d-models/baby-dog-b81a69e333304d30ad9455261fe86aab" target="_blank" rel="noopener">Baby Dog</a> by noahmostafa664
+        and <a href="https://sketchfab.com/3d-models/dog-747ddf0ca12e4bc882a93c8d09ccbfc7" target="_blank" rel="noopener">Dog</a> by victory_mirosya,
+        <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, modified.
+      </p>
     </section>
 
     <div id="help" class="panel">
@@ -256,12 +264,17 @@
       import { house } from '/src/game/house.ts'
       import { createSession } from '/src/game/session.ts'
       import { ACTIONS, ACTION_KINDS, ACTION_BY_CODE } from '/src/game/actions.ts'
-      import { BREEDS, DOG_NAMES } from '/src/game/breeds.ts'
+      import { DOG_NAMES } from '/src/game/breeds.ts'
       import { DOG_BODY } from '/src/game/dog.ts'
-      import { roomFloor, walkableAreas } from '/src/game/collision.ts'
+      import { roomFloor } from '/src/game/collision.ts'
       import { roomContaining } from '/src/game/camera.ts'
       import { directionFromKeys, isRunHeld, MOVE_KEYS } from '/src/game/input.ts'
-      import { BREED_PALETTES, ACCENT_COLORS } from '/src/render/breedPalettes.ts'
+      import { ACCENT_COLORS } from '/src/render/breedPalettes.ts'
+      import { DEFAULT_DOG_BREEDS, DOG_BREEDS } from '/src/render3d/dogBreeds.js'
+      import { createDogModel } from '/src/render3d/dogModel.js'
+      import { createEnvironment } from '/src/render3d/environment.js'
+      import { createHouseModel, u } from '/src/render3d/houseModel.js'
+      import { createPost } from '/src/render3d/post.js'
       import { startLoop } from '/src/ui/gameLoop.ts'
       import { isTouchDevice } from '/src/ui/touch.ts'
       import { createBarkSound } from '/src/ui/barkSound.ts'
@@ -270,639 +283,54 @@
       mountSiteNav('3d')
       const stage = document.getElementById('stage')
 
-      // World pixels become scene units: one tile (16 px) is one unit. The 2D x axis is the 3D x axis,
-      // the 2D y axis (down the screen) is the 3D z axis (toward the default camera).
-      const TILE = 16
-      const u = (px) => px / TILE
-      const WALL_H = 2
-      const DOG_SCALE = 1.6
-      const HEDGE_H = 0.9
-
       const session = createSession(house)
 
-      // ---------- Renderer, scene, lights ----------
+      // ---------- Renderer, scene, light and the house ----------
+
+      // 1 is full quality. Touch devices use 0.5: smaller shadows, fewer plants and no contact shadows.
+      // `?quality=0.5` in the address forces it on slower computers.
+      const asked = parseFloat(new URLSearchParams(location.search).get('quality') ?? '')
+      const quality = THREE.MathUtils.clamp(asked || (isTouchDevice() ? 0.5 : 1), 0.25, 1)
 
       const canvas = document.getElementById('scene')
-      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      // Everything is drawn into HDR buffers by `post`, which also does the antialiasing and the tone mapping.
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
+      let pixelRatio = Math.min(window.devicePixelRatio || 1, quality < 1 ? 1.5 : 2)
+      renderer.setPixelRatio(pixelRatio)
       renderer.shadowMap.enabled = true
       renderer.shadowMap.type = THREE.PCFSoftShadowMap
-      renderer.toneMapping = THREE.ACESFilmicToneMapping
-      renderer.toneMappingExposure = 1.05
-      renderer.outputColorSpace = THREE.SRGBColorSpace
+      renderer.shadowMap.autoUpdate = false // once per frame, shared by every pass
+      renderer.toneMapping = THREE.NoToneMapping
 
       const scene = new THREE.Scene()
-      const BG = new THREE.Color('#0d1c1b')
-      scene.background = BG
-      scene.fog = new THREE.Fog(BG, 70, 150)
+      const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 700)
+      const houseCenter = new THREE.Vector3(u(house.width) / 2, 0, u(house.height) / 2)
+      const environment = createEnvironment({ renderer, scene, center: houseCenter, quality })
+      const vegetation = createHouseModel({ scene, house, quality })
+      const post = createPost(renderer, scene, camera, quality)
 
-      const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 400)
-
-      const houseW = u(house.width)
-      const houseD = u(house.height)
-      const houseCenter = new THREE.Vector3(houseW / 2, 0, houseD / 2)
-
-      scene.add(new THREE.HemisphereLight('#dfe9ff', '#3a4a3c', 1.25))
-      const sun = new THREE.DirectionalLight('#fff1dc', 2.4)
-      sun.position.set(houseCenter.x - 14, 34, houseCenter.z + 18)
-      sun.target.position.copy(houseCenter)
-      sun.castShadow = true
-      sun.shadow.mapSize.set(2048, 2048)
-      Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 90 })
-      sun.shadow.bias = -0.0004
-      sun.shadow.normalBias = 0.03
-      scene.add(sun, sun.target)
-
-      // Ground with a grid, like a model on a cutting mat.
-      const ground = new THREE.Mesh(
-        new THREE.PlaneGeometry(400, 400),
-        new THREE.MeshStandardMaterial({ color: '#143330', roughness: 1 }),
-      )
-      ground.rotation.x = -Math.PI / 2
-      ground.position.set(houseCenter.x, -0.03, houseCenter.z)
-      ground.receiveShadow = true
-      scene.add(ground)
-      const grid = new THREE.GridHelper(400, 200, '#2b5a53', '#1d433e')
-      grid.position.set(houseCenter.x, -0.02, houseCenter.z)
-      scene.add(grid)
-
-      // ---------- Materials and mesh helpers ----------
-
-      const materials = new Map()
-      function mat(color, opts = {}) {
-        const key = color + JSON.stringify(opts)
-        if (!materials.has(key)) {
-          materials.set(key, new THREE.MeshStandardMaterial({ color, roughness: 0.8, metalness: 0, ...opts }))
-        }
-        return materials.get(key)
-      }
-      const boxGeo = new THREE.BoxGeometry(1, 1, 1)
-      const shade = (hex, f) => '#' + new THREE.Color(hex).multiplyScalar(f).getHexString()
-
-      function finish(mesh) {
-        mesh.castShadow = true
-        mesh.receiveShadow = true
-        return mesh
-      }
-      /** Box from its minimum corner (x, y, z) and size, added to `parent`. */
-      function box(parent, x, y, z, w, h, d, color, opts) {
-        const mesh = finish(new THREE.Mesh(boxGeo, typeof color === 'string' ? mat(color, opts) : color))
-        mesh.scale.set(w, h, d)
-        mesh.position.set(x + w / 2, y + h / 2, z + d / 2)
-        parent.add(mesh)
-        return mesh
-      }
-      /** Upright cylinder standing on (cx, y, cz). */
-      function cyl(parent, cx, y, cz, rTop, rBottom, h, color, segments = 16, opts) {
-        const mesh = finish(new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBottom, h, segments), mat(color, opts)))
-        mesh.position.set(cx, y + h / 2, cz)
-        parent.add(mesh)
-        return mesh
-      }
-      /** Low-poly blob (foliage, bushes) centered at (cx, cy, cz). */
-      function blob(parent, cx, cy, cz, r, color, sx = 1, sy = 1, sz = 1) {
-        const mesh = finish(new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), mat(color, { flatShading: true })))
-        mesh.position.set(cx, cy, cz)
-        mesh.scale.set(sx, sy, sz)
-        mesh.rotation.y = cx * 1.7 + cz
-        parent.add(mesh)
-        return mesh
-      }
-      const hashId = (id) => [...id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7)
-
-      // ---------- Floors: small pixel textures, a nod to the 2D version ----------
-
-      function pixelTexture(draw) {
-        const c = document.createElement('canvas')
-        c.width = c.height = 16
-        const g = c.getContext('2d')
-        draw(g)
-        const tex = new THREE.CanvasTexture(c)
-        tex.wrapS = tex.wrapT = THREE.RepeatWrapping
-        tex.magFilter = THREE.NearestFilter
-        tex.colorSpace = THREE.SRGBColorSpace
-        tex.anisotropy = 4
-        return tex
-      }
-      const fill = (g, color, x, y, w, h) => { g.fillStyle = color; g.fillRect(x, y, w, h) }
-      const noise = (g, colors, n, seed = 1) => {
-        let s = seed
-        const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647)
-        for (let i = 0; i < n; i++) fill(g, colors[i % colors.length], Math.floor(rnd() * 16), Math.floor(rnd() * 16), 1, 1)
-      }
-      const FLOOR_TEXTURES = {
-        wood: pixelTexture((g) => {
-          for (let row = 0; row < 4; row++) {
-            fill(g, row % 2 ? '#c08648' : '#c98f4e', 0, row * 4, 16, 4)
-            fill(g, '#a9703a', 0, row * 4 + 3, 16, 1)
-            fill(g, '#a9703a', (row * 6 + 3) % 16, row * 4, 1, 3)
-          }
-        }),
-        tile: pixelTexture((g) => {
-          fill(g, '#c4b189', 0, 0, 16, 16)
-          fill(g, '#e6d6b4', 0, 0, 7, 7); fill(g, '#dccaa2', 8, 0, 7, 7)
-          fill(g, '#dccaa2', 0, 8, 7, 7); fill(g, '#e6d6b4', 8, 8, 7, 7)
-        }),
-        bathTile: pixelTexture((g) => {
-          fill(g, '#a9c3cd', 0, 0, 16, 16)
-          for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) fill(g, (x + y) % 2 ? '#bfd7e0' : '#cfe3ea', x * 4, y * 4, 3, 3)
-        }),
-        carpet: pixelTexture((g) => { fill(g, '#8b9bb3', 0, 0, 16, 16); noise(g, ['#8294ad', '#95a4bb'], 60, 3) }),
-        stone: pixelTexture((g) => {
-          fill(g, '#8f897c', 0, 0, 16, 16)
-          fill(g, '#b9b2a4', 0, 0, 9, 7); fill(g, '#aaa396', 10, 0, 6, 7)
-          fill(g, '#aaa396', 0, 8, 5, 8); fill(g, '#b9b2a4', 6, 8, 10, 8)
-        }),
-        grass: pixelTexture((g) => { fill(g, '#5f9a46', 0, 0, 16, 16); noise(g, ['#4e8738', '#7bbd5e', '#4e8738'], 70, 9) }),
-      }
-
-      function floorPlane(rect, texture, y = 0) {
-        const w = u(rect.w), d = u(rect.h)
-        const geo = new THREE.PlaneGeometry(w, d)
-        const uv = geo.attributes.uv
-        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w, uv.getY(i) * d)
-        const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: texture, roughness: 0.9 }))
-        mesh.rotation.x = -Math.PI / 2
-        mesh.position.set(u(rect.x) + w / 2, y, u(rect.y) + d / 2)
-        mesh.receiveShadow = true
-        scene.add(mesh)
-      }
-      for (const room of house.rooms) floorPlane(roomFloor(room), FLOOR_TEXTURES[room.floorStyle])
-      for (const doorway of house.doorways) floorPlane(doorway, FLOOR_TEXTURES.wood, 0.002)
-
-      // ---------- Walls: every non-walkable cell becomes wall, merged into boxes ----------
-
-      const WALL_STYLES = {
-        // Tops are a light board color, so thick walls read as a cut-away scale model.
-        green: { face: '#6f9c7c', cap: '#ebe6da', h: WALL_H },
-        blue: { face: '#86a2bb', cap: '#ebe6da', h: WALL_H },
-        cream: { face: '#ece0c0', cap: '#ebe6da', h: WALL_H },
-        teal: { face: '#76b2ae', cap: '#ebe6da', h: WALL_H },
-        rose: { face: '#cfa3ad', cap: '#ebe6da', h: WALL_H },
-        brick: { face: '#a9573f', cap: '#c9a594', h: WALL_H },
-        fence: { face: '#4d8a3c', cap: '#5fa04a', h: HEDGE_H },
-        partition: { face: '#e4ddcf', cap: '#ebe6da', h: WALL_H },
-      }
-      const wallMaterials = {}
-      for (const [name, s] of Object.entries(WALL_STYLES)) {
-        const side = mat(s.face)
-        const cap = mat(s.cap)
-        // BoxGeometry face order: +x, -x, +y (top), -y, +z, -z
-        wallMaterials[name] = [side, side, cap, side, side, side]
-      }
-
-      const CELL = 8
-      const cols = house.width / CELL
-      const rows = house.height / CELL
-      const walkable = walkableAreas(house)
-      const inside = (r, px, py) => px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h
-      function cellStyle(c, r) {
-        const px = c * CELL + CELL / 2, py = r * CELL + CELL / 2
-        if (walkable.some((a) => inside(a, px, py))) return null
-        const room = house.rooms.find((rm) => inside(rm.bounds, px, py))
-        return room ? room.wallStyle : 'partition'
-      }
-      function addWall(c0, c1, r0, r1, style) {
-        const s = WALL_STYLES[style]
-        const mesh = finish(new THREE.Mesh(boxGeo, wallMaterials[style]))
-        const w = u((c1 - c0) * CELL), d = u((r1 - r0) * CELL)
-        mesh.scale.set(w, s.h, d)
-        mesh.position.set(u(c0 * CELL) + w / 2, s.h / 2, u(r0 * CELL) + d / 2)
-        scene.add(mesh)
-      }
-      // Greedy merge: runs of equal cells along each row, stacked while the next row has the same run.
-      let open = new Map()
-      for (let r = 0; r <= rows; r++) {
-        const next = new Map()
-        if (r < rows) {
-          let c = 0
-          while (c < cols) {
-            const style = cellStyle(c, r)
-            if (!style) { c++; continue }
-            let end = c
-            while (end + 1 < cols && cellStyle(end + 1, r) === style) end++
-            const key = `${c}:${end}:${style}`
-            next.set(key, open.get(key) ?? { c0: c, c1: end + 1, r0: r, style })
-            c = end + 1
-          }
-        }
-        for (const [key, run] of open) if (!next.has(key)) addWall(run.c0, run.c1, run.r0, r, run.style)
-        open = next
-      }
-      // Thin outer walls on the house's sides, and a hedge around the garden.
-      const garden = house.rooms.find((r) => r.id === 'garden')
-      const houseBottom = garden ? u(garden.bounds.y) : houseD
-      const outer = (x, z, w, d, style) => {
-        const s = WALL_STYLES[style]
-        const mesh = finish(new THREE.Mesh(boxGeo, wallMaterials[style]))
-        mesh.scale.set(w, s.h, d)
-        mesh.position.set(x + w / 2, s.h / 2, z + d / 2)
-        scene.add(mesh)
-      }
-      outer(-0.25, 0, 0.25, houseBottom, 'partition')
-      outer(houseW, 0, 0.25, houseBottom, 'partition')
-      outer(-0.25, -0.25, houseW + 0.5, 0.25, 'partition')
-      outer(-0.25, houseBottom, 0.25, houseD - houseBottom + 0.25, 'fence')
-      outer(houseW, houseBottom, 0.25, houseD - houseBottom + 0.25, 'fence')
-      outer(-0.25, houseD, houseW + 0.5, 0.25, 'fence')
-
-      // ---------- Furniture: one builder per kind, like the sprite registry in src/render/sprites.ts ----------
-      // Floor and object builders get (group, w, d, seed) with the footprint's min corner at the origin.
-      // Wall builders get (group, w, h, seed) and draw a flat panel in the x/y plane.
-
-      const C = {
-        wood: '#b27a3e', woodLight: '#cc9558', woodDark: '#7d5530', woodDeep: '#5b3a1f',
-        sofa: '#4b4b5a', sofaLight: '#61617a', white: '#f1ede4', steel: '#9aa3ad', dark: '#2a2c33',
-        green: '#4f9a4a', greenDark: '#3c7d3a', greenLight: '#6db55a', pot: '#b5643c', glass: '#a8d4ec',
-      }
-      const RUG = ['#b0574a', '#4f7fa8', '#8a6fb0', '#c99a4a', '#4f9a7a']
-      const BLANKET = ['#5b7fb8', '#c4677a', '#e0b040', '#6aa36a']
-      const BOOKS = ['#c4553f', '#3f7fd9', '#e0b030', '#3fae5a', '#a35fd0', '#e8e0cc']
-      const FLOWERS = ['#e85a7a', '#f2c94c', '#f08a3c', '#b07ae0', '#ffffff']
-
-      function legs(g, w, d, h, color, inset = 0.12, t = 0.12) {
-        for (const [x, z] of [[inset, inset], [w - inset - t, inset], [inset, d - inset - t], [w - inset - t, d - inset - t]]) {
-          box(g, x, 0, z, t, h, t, color)
-        }
-      }
-      function chair(g, w, d, backSouth) {
-        legs(g, w, d, 0.75, C.woodDark, 0.1, 0.1)
-        box(g, 0.05, 0.75, 0.05, w - 0.1, 0.12, d - 0.1, C.wood)
-        box(g, 0.05, 0.87, backSouth ? d - 0.17 : 0.05, w - 0.1, 0.8, 0.12, C.wood)
-      }
-      function bed(g, w, d, seed) {
-        box(g, 0, 0, 0, w, 0.55, d, C.woodDark)
-        box(g, 0.1, 0.55, 0.1, w - 0.2, 0.35, d - 0.15, C.white)
-        box(g, 0.05, 0.6, d * 0.38, w - 0.1, 0.36, d * 0.62 - 0.02, BLANKET[seed % BLANKET.length])
-        const pillows = w > 4 ? 2 : 1
-        const pw = (w - 0.4 - (pillows - 1) * 0.2) / pillows
-        for (let i = 0; i < pillows; i++) box(g, 0.2 + i * (pw + 0.2), 0.9, 0.25, pw, 0.2, 0.7, '#ffffff')
-        box(g, 0, 0, -0.05, w, 1.7, 0.2, C.wood)
-      }
-      function counterBase(g, w, d) {
-        box(g, 0, 0, 0, w, 1.5, d, '#d9cfbd')
-        box(g, -0.03, 1.5, -0.03, w + 0.06, 0.12, d + 0.06, '#6f6a64')
-        box(g, 0.15, 0.2, d - 0.01, w - 0.3, 1.1, 0.03, '#cbbfa9')
-      }
-
-      const BUILDERS = {
-        sofa(g, w, d) {
-          box(g, 0, 0, 0, w, 0.6, d, C.sofa)
-          box(g, 0.45, 0.6, 0.6, w - 0.9, 0.25, d - 0.65, C.sofaLight)
-          box(g, 0, 0.6, 0, w, 1.0, 0.6, C.sofa)
-          box(g, 0, 0.6, 0, 0.45, 0.45, d, C.sofa)
-          box(g, w - 0.45, 0.6, 0, 0.45, 0.45, d, C.sofa)
-          box(g, 0.8, 0.85, 0.65, 0.7, 0.55, 0.2, '#d9a444')
-        },
-        bookshelf(g, w, d, seed) {
-          box(g, 0, 0, 0, w, 2.7, d, C.woodDark)
-          for (let shelf = 0; shelf < 4; shelf++) {
-            const y = 0.2 + shelf * 0.62
-            box(g, 0.1, y, d - 0.05, w - 0.2, 0.06, 0.06, C.woodDeep)
-            let x = 0.15
-            let i = seed + shelf * 3
-            while (x < w - 0.3) {
-              const bw = 0.12 + ((i * 7) % 3) * 0.04
-              box(g, x, y + 0.06, d - 0.04, bw, 0.36 + ((i * 5) % 3) * 0.06, 0.06, BOOKS[i % BOOKS.length])
-              x += bw + 0.03
-              i++
-            }
-          }
-        },
-        sideTable(g, w, d) {
-          legs(g, w, d, 1.0, C.woodDark, 0.15, 0.1)
-          box(g, 0, 1.0, 0, w, 0.1, d, C.wood)
-          cyl(g, w / 2, 1.1, d / 2, 0.12, 0.15, 0.35, '#e0b030')
-        },
-        floorLamp(g, w, d) {
-          cyl(g, w / 2, 0, d / 2, 0.25, 0.3, 0.08, C.dark)
-          cyl(g, w / 2, 0.08, d / 2, 0.04, 0.04, 2.4, C.dark)
-          cyl(g, w / 2, 2.3, d / 2, 0.3, 0.45, 0.5, '#fbe7b5', 16, { emissive: '#ffcf7a', emissiveIntensity: 0.6 })
-        },
-        coffeeTable(g, w, d) {
-          legs(g, w, d, 0.6, C.woodDark, 0.2, 0.15)
-          box(g, 0, 0.6, 0, w, 0.12, d, C.wood)
-          box(g, w * 0.3, 0.72, d * 0.35, 0.6, 0.06, 0.45, '#d9433f')
-          cyl(g, w * 0.7, 0.72, d * 0.5, 0.12, 0.1, 0.22, C.white)
-        },
-        tvStand(g, w, d) {
-          box(g, 0, 0, 0, w, 0.7, d, C.woodDark)
-          box(g, 0.2, 0.7, d * 0.35, w - 0.4, 0.08, 0.3, C.dark)
-          box(g, 0.3, 0.78, d * 0.42, w - 0.6, 1.5, 0.12, C.dark)
-          box(g, 0.38, 0.86, d * 0.42 + 0.121, w - 0.76, 1.34, 0.01, '#2f5d8a', { emissive: '#3a6fa8', emissiveIntensity: 0.5 })
-        },
-        plant(g, w, d) {
-          const r = Math.min(w, d) * 0.3
-          cyl(g, w / 2, 0, d / 2, r, r * 0.75, 0.7, C.pot, 10)
-          blob(g, w / 2, 1.2, d / 2, Math.min(w, d) * 0.45, C.green, 1, 1.25, 1)
-          blob(g, w / 2 + 0.2, 1.7, d / 2 - 0.1, Math.min(w, d) * 0.3, C.greenLight)
-        },
-        rug(g, w, d, seed) {
-          const color = RUG[seed % RUG.length]
-          box(g, 0, 0, 0, w, 0.03, d, shade(color, 0.7))
-          box(g, 0.2, 0.005, 0.2, w - 0.4, 0.03, d - 0.4, color)
-        },
-        doormat(g, w, d) { box(g, 0, 0, 0, w, 0.04, d, '#8a6a46') },
-        dogBed(g, w, d) {
-          const rim = finish(new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.4, 20), mat('#c4553f')))
-          rim.scale.set(w, 1, d)
-          rim.position.set(w / 2, 0.2, d / 2)
-          g.add(rim)
-          const cushion = finish(new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.1, 20), mat('#f0dcc0')))
-          cushion.scale.set(w - 0.5, 1, d - 0.5)
-          cushion.position.set(w / 2, 0.42, d / 2)
-          g.add(cushion)
-        },
-        boots(g, w, d) {
-          box(g, 0.1, 0, 0.1, 0.5, 0.45, d - 0.2, '#3d5a7a')
-          box(g, 0.8, 0, 0.1, 0.5, 0.45, d - 0.2, '#3d5a7a')
-        },
-        bed(g, w, d, seed) { bed(g, w, d, seed) },
-        singleBed(g, w, d, seed) { bed(g, w, d, seed + 1) },
-        wardrobe(g, w, d) {
-          box(g, 0, 0, 0, w, 2.8, d, C.wood)
-          box(g, w / 2 - 0.02, 0.1, d, 0.04, 2.6, 0.02, C.woodDeep)
-          box(g, w / 2 - 0.22, 1.3, d, 0.08, 0.3, 0.06, '#e0b030')
-          box(g, w / 2 + 0.14, 1.3, d, 0.08, 0.3, 0.06, '#e0b030')
-        },
-        nightstand(g, w, d) {
-          box(g, 0, 0, 0, w, 1.0, d, C.wood)
-          box(g, 0.15, 0.55, d, w - 0.3, 0.3, 0.03, C.woodLight)
-          cyl(g, w / 2, 1.0, d / 2, 0.08, 0.15, 0.4, C.dark)
-          cyl(g, w / 2, 1.35, d / 2, 0.18, 0.28, 0.3, '#fbe7b5', 12, { emissive: '#ffcf7a', emissiveIntensity: 0.5 })
-        },
-        fridge(g, w, d) {
-          box(g, 0, 0, 0, w, 3.0, d, '#e9eef0', { roughness: 0.4 })
-          box(g, 0.05, 1.9, d, w - 0.1, 0.03, 0.02, '#b8c0c4')
-          box(g, w - 0.3, 2.1, d, 0.08, 0.6, 0.1, C.steel)
-          box(g, w - 0.3, 0.9, d, 0.08, 0.8, 0.1, C.steel)
-        },
-        counter(g, w, d) { counterBase(g, w, d) },
-        sink(g, w, d) {
-          counterBase(g, w, d)
-          box(g, w / 2 - 0.7, 1.55, d / 2 - 0.45, 1.4, 0.08, 0.9, '#8fa3ad', { roughness: 0.3 })
-          cyl(g, w / 2, 1.62, 0.25, 0.05, 0.05, 0.5, C.steel)
-          box(g, w / 2 - 0.04, 2.05, 0.25, 0.08, 0.06, 0.4, C.steel)
-        },
-        stove(g, w, d) {
-          box(g, 0, 0, 0, w, 1.5, d, '#3a3d44')
-          box(g, -0.03, 1.5, -0.03, w + 0.06, 0.08, d + 0.06, '#2a2c33')
-          for (const [x, z] of [[0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]]) cyl(g, w * x, 1.58, d * z, 0.22, 0.22, 0.03, '#555a63')
-          box(g, 0.2, 0.3, d - 0.01, w - 0.4, 0.8, 0.03, '#1d1f24')
-        },
-        diningTable(g, w, d) {
-          legs(g, w, d, 1.2, C.woodDark, 0.25, 0.18)
-          box(g, 0, 1.2, 0, w, 0.14, d, C.wood)
-          cyl(g, w / 2, 1.34, d / 2, 0.15, 0.12, 0.35, '#e9eef0')
-          blob(g, w / 2, 1.8, d / 2, 0.22, '#e85a7a')
-        },
-        chair(g, w, d) { chair(g, w, d, false) },
-        chairBack(g, w, d) { chair(g, w, d, true) },
-        bathtub(g, w, d) {
-          box(g, 0, 0, 0, w, 1.0, d, '#f4f6f6', { roughness: 0.35 })
-          box(g, 0.2, 0.75, 0.2, w - 0.4, 0.27, d - 0.4, '#9fd3e6', { roughness: 0.1 })
-          cyl(g, 0.4, 1.0, d / 2, 0.05, 0.05, 0.4, C.steel)
-        },
-        toilet(g, w, d) {
-          box(g, w / 2 - 0.45, 0, 0, 0.9, 1.4, 0.45, '#f4f6f6')
-          cyl(g, w / 2, 0, d * 0.55, 0.42, 0.32, 0.75, '#f4f6f6', 16, { roughness: 0.35 })
-          cyl(g, w / 2, 0.75, d * 0.55, 0.45, 0.45, 0.06, '#e2e6e6')
-        },
-        vanity(g, w, d) {
-          box(g, 0, 0, 0, w, 1.5, d, C.woodLight)
-          box(g, -0.03, 1.5, -0.03, w + 0.06, 0.08, d + 0.06, '#f4f6f6')
-          cyl(g, w / 2, 1.5, d * 0.55, 0.35, 0.28, 0.12, '#dfe6e8')
-          box(g, 0.15, 1.9, -0.05, w - 0.3, 1.0, 0.06, '#cfe6f0', { roughness: 0.1, metalness: 0.3 })
-        },
-        desk(g, w, d) {
-          box(g, 0, 0, 0, 0.9, 1.3, d, C.woodDark)
-          box(g, w - 0.15, 0, 0, 0.12, 1.3, d, C.woodDark)
-          box(g, 0, 1.3, 0, w, 0.1, d, C.wood)
-          box(g, w / 2 - 0.6, 1.4, 0.2, 1.2, 0.8, 0.08, C.dark)
-          box(g, w / 2 - 0.52, 1.47, 0.281, 1.04, 0.66, 0.01, '#3b7fb0', { emissive: '#3b7fb0', emissiveIntensity: 0.4 })
-          box(g, w / 2 - 0.05, 1.4, 0.15, 0.1, 0.1, 0.2, C.dark)
-          box(g, w / 2 - 0.5, 1.4, d - 0.9, 1.0, 0.04, 0.35, '#c9ced8')
-        },
-        tree(g, w, d, seed) {
-          cyl(g, w / 2, 0, d / 2, 0.3, 0.42, 2.2, '#7a5030', 8)
-          blob(g, w / 2, 3.2, d / 2 - 0.4, w * 0.5, C.greenDark, 1, 0.9, 1)
-          blob(g, w / 2 - 0.6, 2.7, d / 2, w * 0.33, C.green)
-          blob(g, w / 2 + 0.7, 3.0, d / 2 + 0.1, w * 0.3, seed % 2 ? C.greenLight : C.green)
-        },
-        bush(g, w, d) {
-          blob(g, w / 2, 0.55, d / 2, Math.min(w, d) * 0.55, C.green, w / Math.min(w, d), 0.8, d / Math.min(w, d))
-        },
-        flowerBed(g, w, d, seed) {
-          box(g, 0, 0, 0, w, 0.3, d, '#7a5536')
-          box(g, 0.08, 0.3, 0.08, w - 0.16, 0.04, d - 0.16, '#5b3a24')
-          let i = seed
-          for (let x = 0.35; x < w - 0.2; x += 0.5) {
-            for (let z = 0.4; z < d - 0.2; z += 0.55) {
-              cyl(g, x, 0.3, z, 0.02, 0.02, 0.35, C.greenDark, 4)
-              blob(g, x, 0.7, z, 0.14, FLOWERS[i++ % FLOWERS.length])
-            }
-          }
-        },
-        gardenBench(g, w, d) {
-          box(g, 0.2, 0, 0.1, 0.15, 0.7, d - 0.2, C.dark)
-          box(g, w - 0.35, 0, 0.1, 0.15, 0.7, d - 0.2, C.dark)
-          for (let i = 0; i < 3; i++) box(g, 0, 0.7, 0.05 + i * 0.32, w, 0.08, 0.26, C.woodLight)
-          box(g, 0, 0.78, 0, w, 0.7, 0.1, C.woodLight)
-        },
-        doghouse(g, w, d) {
-          box(g, 0, 0, 0, w, 1.6, d, '#c4553f')
-          box(g, w / 2 - 0.45, 0, d - 0.01, 0.9, 1.1, 0.03, '#2a1a12')
-          const roof = finish(new THREE.Mesh(new THREE.CylinderGeometry(0.01, 1, 1, 3), mat('#5a3a2a', { flatShading: true })))
-          roof.rotation.x = Math.PI / 2
-          roof.rotation.y = Math.PI
-          roof.rotation.z = Math.PI
-          roof.scale.set(w * 0.62, d + 0.2, 1.1)
-          roof.position.set(w / 2, 1.95, d / 2)
-          g.add(roof)
-          box(g, w / 2 - 0.35, 1.25, d, 0.7, 0.2, 0.03, '#f2c94c')
-        },
-        patioSet(g, w, d) {
-          cyl(g, w / 2, 0, d / 2, 0.08, 0.3, 1.1, C.dark, 8)
-          cyl(g, w / 2, 1.1, d / 2, 0.9, 0.9, 0.08, '#f4f6f6')
-          cyl(g, w / 2, 1.18, d / 2, 0.03, 0.03, 1.8, C.dark, 6)
-          cyl(g, w / 2, 2.9, d / 2, 0.02, 1.8, 0.6, '#e2735a', 8, { flatShading: true })
-          for (const [dx, dz] of [[-1.4, 0], [1.4, 0]]) {
-            const c = new THREE.Group()
-            c.position.set(w / 2 + dx - 0.4, 0, d / 2 + dz - 0.4)
-            chair(c, 0.8, 0.8, dx > 0)
-            g.add(c)
-          }
-        },
-        grill(g, w, d) {
-          for (const dx of [-0.35, 0.35]) cyl(g, w / 2 + dx, 0, d / 2, 0.04, 0.04, 1.0, C.dark, 6)
-          const bowl = finish(new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(C.dark)))
-          bowl.rotation.x = Math.PI
-          bowl.position.set(w / 2, 1.5, d / 2)
-          g.add(bowl)
-          const lid = finish(new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat('#3a3d44')))
-          lid.position.set(w / 2, 1.5, d / 2)
-          g.add(lid)
-        },
-        lounger(g, w, d) {
-          legs(g, w, d, 0.4, C.steel, 0.1, 0.08)
-          box(g, 0, 0.4, d * 0.4, w, 0.12, d * 0.6, '#5fc2ad')
-          const back = box(g, 0, 0.4, 0, w, 0.12, d * 0.45, '#5fc2ad')
-          back.rotation.x = -0.6
-          back.position.y += 0.35
-        },
-        stonePath(g, w, d) {
-          for (let z = 0.2, i = 0; z < d - 0.4; z += 1.1, i++) {
-            const slab = cyl(g, w / 2 + (i % 2 ? 0.4 : -0.4), 0, z + 0.45, 0.5, 0.5, 0.06, i % 2 ? '#b9b2a4' : '#aaa396', 7)
-            slab.scale.x = 1.3
-          }
-        },
-
-        // Wall decor: a panel of width w and height h in the x/y plane, facing +z.
-        window(g, w, h) {
-          box(g, 0, 0, 0, w, h, 0.08, '#f4f2ea')
-          box(g, 0.12, 0.12, 0.05, w - 0.24, h - 0.24, 0.05, C.glass, { roughness: 0.1, emissive: '#6fa8c8', emissiveIntensity: 0.25 })
-          box(g, w / 2 - 0.04, 0.12, 0.08, 0.08, h - 0.24, 0.03, '#f4f2ea')
-          box(g, -0.08, -0.06, 0, w + 0.16, 0.1, 0.22, '#f4f2ea')
-        },
-        frame(g, w, h, seed) {
-          box(g, 0, 0, 0, w, h, 0.06, C.woodDark)
-          box(g, 0.08, 0.08, 0.04, w - 0.16, h - 0.16, 0.04, RUG[(seed + 2) % RUG.length])
-        },
-        frontDoor(g, w, h) {
-          box(g, 0, 0, 0, w, h, 0.1, C.woodDeep)
-          box(g, 0.15, 0, 0.06, w - 0.3, h - 0.12, 0.06, '#8a4f2e')
-          box(g, w - 0.45, h * 0.45, 0.12, 0.12, 0.12, 0.08, '#e0b030')
-          box(g, 0.35, h * 0.62, 0.11, w - 0.7, h * 0.22, 0.02, C.glass)
-        },
-        coatHook(g, w, h) {
-          box(g, 0, h - 0.12, 0, w, 0.1, 0.08, C.woodDark)
-          box(g, 0.1, h * 0.25, 0.06, w * 0.38, h * 0.65, 0.12, '#c4553f')
-          box(g, w * 0.52, h * 0.35, 0.06, w * 0.38, h * 0.55, 0.12, '#3d5a7a')
-        },
-      }
-
-      const roomByBounds = (px, py) => house.rooms.find((room) => inside(room.bounds, px, py))
-      for (const item of house.furniture) {
-        const build = BUILDERS[item.kind]
-        if (!build) continue
-        const g = new THREE.Group()
-        const seed = hashId(item.id)
-        if (item.layer === 'wall') {
-          // Drawn on the front face of the back wall: the 2D wall band's height maps to the 3D wall's height.
-          const room = roomByBounds(item.sprite.x + item.sprite.w / 2, item.sprite.y + item.sprite.h / 2)
-          if (!room) continue
-          const face = roomFloor(room).y
-          const elev = (py) => ((face - py) / room.wallHeight) * WALL_H
-          const bottom = Math.max(0, elev(item.sprite.y + item.sprite.h))
-          build(g, u(item.sprite.w), elev(item.sprite.y) - bottom, seed)
-          g.position.set(u(item.sprite.x), bottom, u(face) + 0.005)
-        } else {
-          const base = item.footprint ?? item.sprite
-          build(g, u(item.sprite.w), u(base.h), seed)
-          g.position.set(u(item.sprite.x), 0, u(base.y))
-        }
-        scene.add(g)
-      }
-
-      // ---------- Dogs: low-poly boxes, colored from the 2D breed palettes ----------
-
-      function createDogModel(id) {
-        const m = {
-          steel: new THREE.MeshStandardMaterial({ roughness: 0.9 }),
-          steelDark: new THREE.MeshStandardMaterial({ roughness: 0.9 }),
-          tan: new THREE.MeshStandardMaterial({ roughness: 0.9 }),
-          tanLight: new THREE.MeshStandardMaterial({ roughness: 0.9 }),
-          head: new THREE.MeshStandardMaterial({ roughness: 0.9 }),
-        }
-        const black = mat('#141414')
-        const root = new THREE.Group() // on the floor, turned to the heading
-        root.scale.setScalar(DOG_SCALE) // the model is drawn bigger than its collision body, like the 2D sprite
-        const lift = new THREE.Group() // jump height
-        const pose = new THREE.Group() // pivots at the hips to sit
-        pose.position.set(-0.22, 0.26, 0)
-        const body = new THREE.Group()
-        body.position.set(0.22, -0.26, 0)
-        root.add(lift)
-        lift.add(pose)
-        pose.add(body)
-
-        box(body, -0.27, 0.24, -0.16, 0.54, 0.27, 0.32, m.steel)
-        box(body, -0.22, 0.2, -0.14, 0.44, 0.1, 0.28, m.tan)
-        box(body, 0.13, 0.22, -0.15, 0.18, 0.25, 0.3, m.tan)
-
-        const head = new THREE.Group()
-        head.position.set(0.24, 0.43, 0)
-        body.add(head)
-        box(head, 0, 0, -0.15, 0.28, 0.28, 0.3, m.head)
-        box(head, 0.26, 0.03, -0.08, 0.14, 0.12, 0.16, m.tanLight)
-        box(head, 0.39, 0.1, -0.035, 0.04, 0.05, 0.07, black)
-        box(head, 0.275, 0.16, 0.055, 0.015, 0.05, 0.045, black)
-        box(head, 0.275, 0.16, -0.1, 0.015, 0.05, 0.045, black)
-        const ears = [-1, 1].map((side) => {
-          const ear = new THREE.Group()
-          ear.position.set(0.1, 0.26, side * 0.1)
-          box(ear, -0.05, 0, side > 0 ? 0 : -0.06, 0.1, 0.14, 0.06, m.steelDark)
-          ear.rotation.x = side * 0.35
-          head.add(ear)
-          return ear
-        })
-        const bow = box(head, 0.02, 0.27, -0.09, 0.09, 0.07, 0.18, ACCENT_COLORS[id % ACCENT_COLORS.length])
-        bow.castShadow = false
-
-        const legs = [[0.18, 0.1], [0.18, -0.1], [-0.2, 0.1], [-0.2, -0.1]].map(([x, z]) => {
-          const leg = new THREE.Group()
-          leg.position.set(x, 0.26, z)
-          box(leg, -0.04, -0.21, -0.04, 0.08, 0.21, 0.08, m.tan)
-          box(leg, -0.045, -0.26, -0.045, 0.1, 0.05, 0.09, m.tanLight)
-          body.add(leg)
-          return leg
-        })
-
-        const tail = new THREE.Group()
-        tail.position.set(-0.26, 0.46, 0)
-        const tailTilt = new THREE.Group()
-        tailTilt.rotation.z = -0.7
-        box(tailTilt, -0.22, -0.03, -0.03, 0.22, 0.06, 0.06, m.steel)
-        tail.add(tailTilt)
-        body.add(tail)
-
-        scene.add(root)
-        const bubble = document.createElement('div')
-        bubble.className = 'bubble'
-        bubble.textContent = 'Woof!'
-        labels.appendChild(bubble)
-
-        return {
-          root, lift, pose, head, ears, legs, tail, bubble,
-          heading: 0,
-          sit: 0,
-          lastX: null,
-          lastZ: null,
-          setBreed(breed) {
-            const p = BREED_PALETTES[breed]
-            m.steel.color.set(p.steel)
-            m.steelDark.color.set(p.steelDark)
-            m.tan.color.set(p.tan)
-            m.tanLight.color.set(p.tanLight)
-            m.head.color.set(p.head)
-          },
-        }
-      }
+      // ---------- Dogs ----------
 
       const labels = document.getElementById('labels')
       const FACING_ANGLE = { right: 0, up: Math.PI / 2, left: Math.PI, down: -Math.PI / 2 }
       const angleDelta = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
 
       const dogModels = session.getDogs().map((dog) => {
-        const model = createDogModel(dog.id)
-        model.setBreed(dog.breed)
+        const bubble = document.createElement('div')
+        bubble.className = 'bubble'
+        bubble.textContent = 'Woof!'
+        labels.appendChild(bubble)
+        const model = Object.assign(createDogModel(dog.id), { bubble, heading: 0, lastX: null, lastZ: null })
+        scene.add(model.root)
+        model.setBreed(DEFAULT_DOG_BREEDS[dog.id])
         model.heading = FACING_ANGLE[dog.facing]
         return model
       })
 
-      const marker = finish(new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.26, 4), mat('#5fc2ad', { emissive: '#2f7f70', emissiveIntensity: 0.6 })))
-      marker.rotation.x = Math.PI
-      marker.castShadow = false
+      const marker = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.13).scale(1, 1.35, 1),
+        new THREE.MeshStandardMaterial({ color: '#5fc2ad', emissive: '#2f7f70', emissiveIntensity: 0.8, roughness: 0.2 }),
+      )
       scene.add(marker)
 
       // While your dog wags, a heart replaces the diamond above it.
@@ -916,7 +344,7 @@
         depth: 0.35, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.1, bevelSegments: 3, curveSegments: 16,
       })
       heartGeo.center()
-      const heart = new THREE.Mesh(heartGeo, mat('#e8456b', { emissive: '#b0203f', emissiveIntensity: 0.5, roughness: 0.5 }))
+      const heart = new THREE.Mesh(heartGeo, new THREE.MeshStandardMaterial({ color: '#e8456b', emissive: '#b0203f', emissiveIntensity: 0.5, roughness: 0.3 }))
       heart.visible = false
       scene.add(heart)
 
@@ -927,6 +355,7 @@
         model.root.position.set(x, 0, z)
 
         // Head toward the real movement, which covers diagonals; fall back to the 4-way facing.
+        const distance = model.lastX === null ? 0 : Math.hypot(x - model.lastX, z - model.lastZ)
         let target = FACING_ANGLE[dog.facing]
         if (model.lastX !== null && dog.moving) {
           const dx = x - model.lastX, dz = z - model.lastZ
@@ -941,38 +370,8 @@
         model.heading += angleDelta(model.heading, target) * k
         model.root.rotation.y = model.heading
 
-        const action = dog.action
-        const t = action ? action.elapsed : 0
-        const kind = action ? action.kind : null
-
-        const phase = dog.walkClock * (dog.running ? 17 : 11)
-        const amp = dog.moving ? (dog.running ? 0.8 : 0.55) : 0
-        const swing = Math.sin(phase) * amp
-        const [fl, fr, bl, br] = model.legs
-        fl.rotation.z = swing
-        br.rotation.z = swing
-        fr.rotation.z = -swing
-        bl.rotation.z = -swing
-
-        let y = dog.moving ? Math.abs(Math.sin(phase)) * 0.03 : 0
-        if (kind === 'jump') y += Math.sin(Math.PI * Math.min(t / ACTIONS.jump.duration, 1)) * 0.6
-        model.lift.position.y = y
-
-        model.sit += ((kind === 'sit' ? 1 : 0) - model.sit) * (1 - Math.exp(-10 * frameDt))
-        model.pose.rotation.z = model.sit * 0.55
-        fl.rotation.z -= model.sit * 0.55
-        fr.rotation.z -= model.sit * 0.55
-        bl.rotation.z += model.sit * 0.9
-        br.rotation.z += model.sit * 0.9
-
-        const barking = kind === 'bark'
-        model.head.rotation.z = barking ? Math.sin((t / ACTIONS.bark.duration) * Math.PI) * 0.4 : 0
-        for (const ear of model.ears) ear.rotation.z = barking ? -0.4 : dog.running ? -0.25 : 0
-
-        const wagSpeed = kind === 'wag' ? 30 : 5
-        const wagAmp = kind === 'wag' ? 0.8 : 0.2
-        model.tail.rotation.y = Math.sin(clock * wagSpeed + dog.id) * wagAmp
-        model.bubble.style.display = barking ? 'block' : 'none'
+        model.animate(dog, distance, clock, frameDt)
+        model.bubble.style.display = dog.action?.kind === 'bark' ? 'block' : 'none'
       }
 
       // ---------- Room labels and screen projection ----------
@@ -996,11 +395,13 @@
 
       // ---------- Camera: follows the session's view (whole house, or the dog's room when zoomed) ----------
 
-      const DEFAULT_YAW = 0
-      const DEFAULT_PITCH = 0.98
+      // Starting view: turned toward the south-west and low, so the house reads as a model.
+      const DEFAULT_YAW = -0.5
+      const DEFAULT_PITCH = 0.62
+      const DEFAULT_ZOOM = 1
       // During an action portrait the camera drops to this pitch, closer to eye level, and rises again afterwards.
       const PORTRAIT_PITCH = 0.5
-      const orbit = { yaw: DEFAULT_YAW, pitch: DEFAULT_PITCH, zoom: 1 }
+      const orbit = { yaw: DEFAULT_YAW, pitch: DEFAULT_PITCH, zoom: DEFAULT_ZOOM }
       const camTarget = new THREE.Vector3()
       let portraitBlend = 0
 
@@ -1008,7 +409,7 @@
         portraitBlend += ((session.isPortrait() ? 1 : 0) - portraitBlend) * (1 - Math.exp(-6 * frameDt))
         const pitch = THREE.MathUtils.lerp(orbit.pitch, Math.min(orbit.pitch, PORTRAIT_PITCH), portraitBlend)
         // The portrait centers on the dog's head rather than its paws.
-        const lookY = portraitBlend * 0.5 * DOG_SCALE
+        const lookY = portraitBlend * 0.6 * dogModels[0].height
         const view = session.getView()
         const w = u(view.w), h = u(view.h)
         camTarget.set(u(view.x) + w / 2, lookY, u(view.y) + h / 2)
@@ -1030,7 +431,9 @@
 
       function resize() {
         const w = Math.max(1, stage.clientWidth), h = Math.max(1, stage.clientHeight)
+        renderer.setPixelRatio(pixelRatio)
         renderer.setSize(w, h, false)
+        post.setSize(w, h)
         camera.aspect = w / h
         camera.updateProjectionMatrix()
       }
@@ -1063,7 +466,7 @@
       document.getElementById('view-reset').addEventListener('click', () => {
         orbit.yaw = DEFAULT_YAW
         orbit.pitch = DEFAULT_PITCH
-        orbit.zoom = 1
+        orbit.zoom = DEFAULT_ZOOM
       })
 
       // ---------- Input: movement is relative to the camera, so "up" always walks away from you ----------
@@ -1127,10 +530,12 @@
       })
       bar.appendChild(runButton)
 
-      let zoomed = false
+      // The 3D page starts zoomed in on your dog's room; the Exit zoom button shows the whole house.
+      let zoomed = true
+      session.setZoom(true)
       const zoomButton = document.createElement('button')
       zoomButton.className = 'accent'
-      zoomButton.innerHTML = '<span>Zoom</span><kbd>Z</kbd>'
+      zoomButton.innerHTML = '<span>Exit zoom</span><kbd>Z</kbd>'
       function toggleZoom() {
         zoomed = !zoomed
         session.setZoom(zoomed)
@@ -1157,9 +562,8 @@
         label.textContent = DOG_NAMES[dog.id] ?? `Dog ${dog.id + 1}`
         const select = document.createElement('select')
         select.id = `breed-${dog.id}`
-        for (const breed of BREEDS) select.add(new Option(breed.label, breed.id, false, breed.id === dog.breed))
+        for (const breed of DOG_BREEDS) select.add(new Option(breed.label, breed.id, false, breed.id === DEFAULT_DOG_BREEDS[dog.id]))
         select.addEventListener('change', () => {
-          session.setBreed(dog.id, select.value)
           dogModels[dog.id].setBreed(select.value)
           select.blur() // so the keyboard steers the dog again
         })
@@ -1197,6 +601,16 @@
       joystick.addEventListener('pointerup', resetStick)
       joystick.addEventListener('pointercancel', resetStick)
 
+      // Lowers the resolution, down to one pixel per CSS pixel, while frames take too long.
+      let slowTime = 0
+      function adaptResolution(frameDt) {
+        slowTime = frameDt > 1 / 40 ? slowTime + frameDt : Math.max(0, slowTime - frameDt)
+        if (slowTime < 2 || pixelRatio <= 1) return
+        slowTime = 0
+        pixelRatio = Math.max(1, pixelRatio - 0.25)
+        resize()
+      }
+
       // ---------- Loop ----------
 
       const barkSound = createBarkSound()
@@ -1204,6 +618,7 @@
       let lastRoom = null
       let lastFrame = performance.now()
       const headOffset = new THREE.Vector3()
+      const pawPosition = ({ root, lift }) => new THREE.Vector3(root.position.x, lift.position.y, root.position.z)
 
       startLoop(
         (dt) => {
@@ -1222,7 +637,7 @@
           updateCamera(frameDt)
 
           const player = dogModels[0]
-          marker.position.set(player.root.position.x, 1.25 * DOG_SCALE + player.lift.position.y + Math.sin(clock * 3) * 0.06, player.root.position.z)
+          marker.position.set(player.root.position.x, 0.35 + player.height + player.lift.position.y + Math.sin(clock * 3) * 0.06, player.root.position.z)
           marker.rotation.y = clock * 2
           const wagging = dogs[0].action?.kind === 'wag'
           marker.visible = !wagging
@@ -1236,7 +651,7 @@
 
           for (const model of dogModels) {
             if (model.bubble.style.display === 'none') continue
-            headOffset.set(model.root.position.x, 1.0 * DOG_SCALE + model.lift.position.y, model.root.position.z)
+            headOffset.set(model.root.position.x, 0.2 + model.height + model.lift.position.y, model.root.position.z)
             placeLabel(model.bubble, headOffset)
           }
           for (const label of roomLabels) {
@@ -1251,7 +666,11 @@
             roomNameEl.textContent = room.name
           }
 
-          renderer.render(scene, camera)
+          environment.update(clock, camera)
+          vegetation.update(clock, dogModels.map((model) => pawPosition(model)))
+          renderer.shadowMap.needsUpdate = true
+          post.render(frameDt, clock)
+          adaptResolution(frameDt)
         },
       )
     </script>

@@ -65,6 +65,10 @@ src/
 7. ~~Patio, garden, and a zoom view that follows your dog from room to room.~~
 8. Breeds with different shapes (ears, size), more actions, furniture, sounds.
 
+## 3D version
+
+The 3D page shows the same house and dogs on a sunny morning, with real-looking materials, plants that move in the wind, and detailed dogs of two breeds: Shiba Inu and Belgian Malinois. Pick each dog's breed from the Dogs button; the collar color tells dogs apart. Model authors and licenses are in [CREDITS.md](src/assets/models/CREDITS.md). Drag to orbit and scroll to zoom. Touch devices run at a reduced quality; on a slower computer, add `?quality=0.5` to the address to do the same.
+
 ## Playing on iPhone or iPad
 
 Touch devices get an on-screen joystick in the bottom-left corner, so no keyboard is needed. Drag it to walk, use the **Run** button to keep running, and the other buttons for jump, bark, sit, and wag.
